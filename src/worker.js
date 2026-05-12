@@ -288,7 +288,9 @@ function activityAppJs() {
       channelsPane.innerHTML='';
       if(!ch.length){channelsPane.innerHTML='<div class="meta">Sem canais carregados.</div>'; attach(s.link); return;}
       ch.slice(0,200).forEach((c,i)=>{const b=document.createElement('button'); b.className='ch-item'; b.textContent=(i+1)+'. '+c.name; b.onclick=()=>{attach(c.url); setStatus('Canal alterado.','ok');}; channelsPane.appendChild(b);});
-      attach(ch[0].url); setStatus('Lista de canais carregada.','ok');
+      if (!window._hlsInstance) {
+        attach(ch[0].url); setStatus('Lista de canais carregada.','ok');
+      }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       setStatus('Erro ao carregar sessao/canais','err');
@@ -297,8 +299,20 @@ function activityAppJs() {
     }
   }
   document.getElementById('btnLoad').addEventListener('click', load);
-  document.getElementById('btnAuto').addEventListener('click', ()=>setInterval(load,5000));
-  load(); setTimeout(load,800); setTimeout(load,2000);
+  
+  let _autoInterval = null;
+  document.getElementById('btnAuto').addEventListener('click', () => {
+    if (_autoInterval) {
+      clearInterval(_autoInterval);
+      _autoInterval = null;
+      btnAuto.textContent = 'Auto refresh';
+      return;
+    }
+    _autoInterval = setInterval(load, 10000);
+    btnAuto.textContent = 'Parar auto';
+  });
+
+  load();
   log('boot',{buildId:BUILD_ID});
 })();`;
 }
@@ -424,14 +438,18 @@ async function proxyExternalRequest(requestUrl, request) {
    
    const origin = new URL(sourceUrl).origin;
    const customHeaders = {
-     "user-agent": isStalker ? UA_STB : UA_VLC, // Usa STB para stalker, VLC para o resto (mais aceite em IPTV)
+     "user-agent": isStalker ? UA_STB : UA_VLC,
      "accept": "*/*",
      "accept-language": "pt-PT,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-     "range": request.headers.get("range") || "",
      "referer": origin + "/",
      "origin": origin,
      "connection": "keep-alive"
    };
+
+   const rangeHeader = request.headers.get("range");
+   if (rangeHeader) {
+     customHeaders["range"] = rangeHeader;
+   }
 
   if (isStalker) {
     customHeaders["X-User-Agent"] = "StalkerRemote/1.0";
@@ -809,7 +827,7 @@ export default {
         headers: withCors({
           "content-type":
             upstream.headers.get("content-type") || "application/javascript; charset=utf-8",
-          "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
+          "cache-control": "public, max-age=86400, immutable",
         }),
       });
     }
