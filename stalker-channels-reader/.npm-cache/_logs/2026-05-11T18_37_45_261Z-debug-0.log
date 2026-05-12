@@ -1,0 +1,18 @@
+0 verbose cli C:\Program Files\nodejs\node.exe C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js
+1 info using npm@10.9.3
+2 info using node@v22.20.0
+3 silly config load:file:C:\Program Files\nodejs\node_modules\npm\npmrc
+4 silly config load:file:D:\botdiscord\.npmrc
+5 silly config load:file:C:\Users\Tiago\.npmrc
+6 silly config load:file:C:\Users\Tiago\AppData\Roaming\npm\etc\npmrc
+7 verbose title npm exec wrangler deploy
+8 verbose argv "exec" "--" "wrangler" "deploy"
+9 verbose logfile logs-max:10 dir:D:\botdiscord\stalker-channels-reader\.npm-cache\_logs\2026-05-11T18_37_45_261Z-
+10 verbose logfile D:\botdiscord\stalker-channels-reader\.npm-cache\_logs\2026-05-11T18_37_45_261Z-debug-0.log
+11 silly logfile done cleaning log files
+12 verbose cwd D:\botdiscord\stalker-channels-reader
+13 verbose os Windows_NT 10.0.19045
+14 verbose node v22.20.0
+15 verbose npm  v10.9.3
+16 verbose exit 0
+17 info ok

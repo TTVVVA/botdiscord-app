@@ -1,0 +1,13 @@
+name = "stalker-channels-reader"
+main = "src/index.js"
+compatibility_date = "2026-05-11"
+
+[vars]
+MAX_CHANNELS = "3000"
+REQUEST_TIMEOUT_MS = "15000"
+ALLOWED_HOSTS = ""
+UPSTREAM_TOKEN = ""
+UPSTREAM_TOKEN_URL = ""
+UPSTREAM_TOKEN_FIELD = "token"
+UPSTREAM_TOKEN_TTL_SEC = "120"
+UPSTREAM_TOKEN_SOURCE_AUTH = ""
