@@ -6,7 +6,7 @@ const RESPONSE_TYPE_CHANNEL_MESSAGE_WITH_SOURCE = 4;
 const RESPONSE_TYPE_LAUNCH_ACTIVITY = 12;
 const SESSION_PREFIX = "activity_session:";
 const sessionMemory = new Map();
-const BUILD_ID = "build-2026-05-07-1028";
+const BUILD_ID = "build-2026-05-20-activity-fix";
 const DEFAULT_GUILD_ID = "747515275166875688";
 const LOG_PREFIX = "activity_log:";
 
@@ -87,25 +87,23 @@ function activityHtml() {
   <script src="/lib/hls.min.js"></script>
   <script type="module">
     import { DiscordSDK } from '/sdk/index.mjs';
-    const clientId = '1492207969885225030';
-    if (clientId) {
-      const sdk = new DiscordSDK(clientId);
-      sdk.ready()
-        .then(() => {
-          const el = document.getElementById('status');
-          if (el && !el.textContent) {
-            el.textContent = 'SDK Discord pronto.';
-            el.className = 'status ok';
-          }
-        })
-        .catch((error) => {
-          const el = document.getElementById('status');
-          if (el) {
-            el.textContent = 'SDK erro: ' + (error && error.message ? error.message : error);
-            el.className = 'status err';
-          }
-        });
-    }
+    const clientId = new URLSearchParams(location.search).get('clientId') || '1492207969885225030';
+    const sdk = new DiscordSDK(clientId);
+    sdk.ready()
+      .then(() => {
+        const el = document.getElementById('status');
+        if (el && !el.textContent) {
+          el.textContent = 'SDK Discord pronto.';
+          el.className = 'status ok';
+        }
+      })
+      .catch((error) => {
+        const el = document.getElementById('status');
+        if (el) {
+          el.textContent = 'SDK erro: ' + (error && error.message ? error.message : error);
+          el.className = 'status err';
+        }
+      });
   </script>
   <script src="/activity/app.js?v=${BUILD_ID}"></script>
 </body>
@@ -129,22 +127,125 @@ function activityAppJs() {
   guildInput.value = params.get('guildId') || DEFAULT_GUILD_ID_CLIENT;
   voiceInput.value = params.get('voiceChannelId') || '';
   const runId = Math.random().toString(36).slice(2, 10);
+  let _hlsInstance = null;
+  let _currentUrl = null;
+  let _reconnectTimeout = null;
+  let _reconnectAttempts = 0;
+  let _isChangingChannel = false;
+  let _watchdogTimer = null;
+  let _autoTimer = null;
+  let _lastPlayerTime = 0;
+  let _lastProgressAt = Date.now();
 
   const log = (type, payload) => fetch(API_BASE + '/activity/log',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({buildId:BUILD_ID,runId,type,payload})}).catch(()=>{});
   const setStatus=(m,k='')=>{statusEl.textContent=m;statusEl.className='status '+k; if(diagEl)diagEl.textContent='diag: '+m; log('status',{m,k});};
-  const attach=(url)=>{
-    const proxyUrl = API_BASE + '/proxy?url=' + encodeURIComponent(url);
-    if (window.Hls && Hls.isSupported()) {
-      if (window._hlsInstance) {
-        try { window._hlsInstance.destroy(); } catch (_) {}
+
+  const clearReconnect = () => {
+    if (_reconnectTimeout) {
+      clearTimeout(_reconnectTimeout);
+      _reconnectTimeout = null;
+    }
+  };
+
+  const destroyHls = () => {
+    if (_hlsInstance) {
+      try { _hlsInstance.destroy(); } catch (_) {}
+      _hlsInstance = null;
+    }
+    clearReconnect();
+  };
+
+  const stopWatchdog = () => {
+    if (_watchdogTimer) {
+      clearInterval(_watchdogTimer);
+      _watchdogTimer = null;
+    }
+  };
+
+  const startWatchdog = () => {
+    stopWatchdog();
+    _lastPlayerTime = player.currentTime || 0;
+    _lastProgressAt = Date.now();
+    _watchdogTimer = setInterval(() => {
+      if (!_currentUrl || _isChangingChannel) return;
+      if (player.paused || player.ended || player.readyState < 2) return;
+      const now = Date.now();
+      const timeNow = player.currentTime || 0;
+      if (Math.abs(timeNow - _lastPlayerTime) > 0.25) {
+        _lastPlayerTime = timeNow;
+        _lastProgressAt = now;
+        return;
       }
-      const hls = new Hls({ enableWorker: false });
-      window._hlsInstance = hls;
+      if (now - _lastProgressAt > 15000) {
+        log('player_stuck', { currentTime: timeNow, readyState: player.readyState });
+        tryAutoReconnect();
+      }
+    }, 5000);
+  };
+
+  const tryAutoReconnect = () => {
+    if (_reconnectTimeout || !_currentUrl || _isChangingChannel) return;
+    if (_reconnectAttempts >= 5) {
+      setStatus('Max reconnects. Clica "Carregar" para tentar manualmente.', 'err');
+      return;
+    }
+    _reconnectAttempts += 1;
+    const delay = Math.min(2000 * Math.pow(1.6, _reconnectAttempts - 1), 30000);
+    setStatus('Reconectando em ' + Math.round(delay / 1000) + 's... (tentativa ' + _reconnectAttempts + ')', 'err');
+    _reconnectTimeout = setTimeout(() => {
+      _reconnectTimeout = null;
+      attach(_currentUrl, true);
+    }, delay);
+  };
+
+  const attach=(url, isReconnect = false)=>{
+    if (!url) return;
+    _isChangingChannel = true;
+    _currentUrl = url;
+    if (!isReconnect) _reconnectAttempts = 0;
+    clearReconnect();
+    const proxyUrl = API_BASE + '/proxy?url=' + encodeURIComponent(url);
+    destroyHls();
+
+    if (window.Hls && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: false,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        maxBufferHole: 2,
+        fragLoadingMaxRetry: 5,
+        manifestLoadingMaxRetry: 5,
+        levelLoadingMaxRetry: 5,
+      });
+      _hlsInstance = hls;
       hls.loadSource(proxyUrl);
       hls.attachMedia(player);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => player.play().catch(()=>{}));
+
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        _isChangingChannel = false;
+        setStatus('Stream carregado.', 'ok');
+        startWatchdog();
+        player.play().catch((e) => log('play_error', { message: e && e.message ? e.message : String(e) }));
+      });
+      hls.on(Hls.Events.FRAG_LOADED, () => {
+        _reconnectAttempts = 0;
+        _lastProgressAt = Date.now();
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, () => {
+        log('level_switch', { level: hls.currentLevel });
+      });
       hls.on(Hls.Events.ERROR, (_e, d) => {
         if (d && d.fatal) {
+          log('hls_fatal_error', { type: d.type, details: d.details });
+          _isChangingChannel = false;
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            tryAutoReconnect();
+          } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            try { hls.recoverMediaError(); } catch (_) {}
+          } else {
+            tryAutoReconnect();
+          }
+        } else if (d) {
           log('hls_error', { type: d.type, details: d.details });
         }
       });
@@ -152,13 +253,25 @@ function activityAppJs() {
     }
     if (player.canPlayType('application/vnd.apple.mpegurl')) {
       player.src = proxyUrl;
-      player.play().catch(()=>{});
+      player.onerror = () => {
+        log('native_hls_error', {});
+        _isChangingChannel = false;
+        tryAutoReconnect();
+      };
+      player.onloadedmetadata = () => {
+        _isChangingChannel = false;
+        setStatus('Stream carregado.', 'ok');
+        startWatchdog();
+        player.play().catch(()=>{});
+      };
       return;
     }
     log('hls_not_supported', { ua: navigator.userAgent });
+    _isChangingChannel = false;
   };
 
   async function load(){
+    _isChangingChannel = true;
     try {
       const gid = (guildInput.value||'').trim() || DEFAULT_GUILD_ID_CLIENT;
       const vc=(voiceInput.value||'').trim();
@@ -188,10 +301,21 @@ function activityAppJs() {
       setStatus('Erro ao carregar sessao/canais','err');
       if (diagEl) diagEl.textContent = 'diag: erro -> ' + msg;
       log('load_error',{message:msg,stack:err&&err.stack?String(err.stack).slice(0,1000):null,apiBase:API_BASE,origin:location.origin});
+    } finally {
+      _isChangingChannel = false;
     }
   }
   document.getElementById('btnLoad').addEventListener('click', load);
-  document.getElementById('btnAuto').addEventListener('click', ()=>setInterval(load,5000));
+  document.getElementById('btnAuto').addEventListener('click', () => {
+    if (_autoTimer) {
+      clearInterval(_autoTimer);
+      _autoTimer = null;
+      setStatus('Auto refresh desligado.', 'ok');
+      return;
+    }
+    _autoTimer = setInterval(load, 15000);
+    setStatus('Auto refresh ligado (15s).', 'ok');
+  });
   load(); setTimeout(load,800); setTimeout(load,2000);
   log('boot',{buildId:BUILD_ID});
 })();`;
