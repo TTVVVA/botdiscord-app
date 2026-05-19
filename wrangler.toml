@@ -2,9 +2,9 @@ name = "botdiscord-activity-session"
 main = "src/worker.js"
 compatibility_date = "2026-04-10"
 workers_dev = true
-account_id = "9d9ed3928cb86a68717f7b5d607b1eee"
+account_id = "874a220e5e5bae3c5edcb7497a55635b"
 
-[[kv_namespaces]]
-binding = "ACTIVITY_SESSIONS"
-id = "01638f19fa9d4b61bb533bb950c72cd1"
-preview_id = "c9ca457a44414f9bb50dbc298543eb11"
+# [[kv_namespaces]]
+# binding = "ACTIVITY_SESSIONS"
+# id = "01638f19fa9d4b61bb533bb950c72cd1"
+# preview_id = "c9ca457a44414f9bb50dbc298543eb11"

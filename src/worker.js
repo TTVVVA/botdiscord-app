@@ -6,7 +6,7 @@ const RESPONSE_TYPE_CHANNEL_MESSAGE_WITH_SOURCE = 4;
 const RESPONSE_TYPE_LAUNCH_ACTIVITY = 12;
 const SESSION_PREFIX = "activity_session:";
 const sessionMemory = new Map();
-const BUILD_ID = "build-2026-05-12-FIX-FINAL";
+const BUILD_ID = "build-2026-05-07-1028";
 const DEFAULT_GUILD_ID = "747515275166875688";
 const LOG_PREFIX = "activity_log:";
 
@@ -129,139 +129,33 @@ function activityAppJs() {
   guildInput.value = params.get('guildId') || DEFAULT_GUILD_ID_CLIENT;
   voiceInput.value = params.get('voiceChannelId') || '';
   const runId = Math.random().toString(36).slice(2, 10);
-  let _isLoading = false;
 
   const log = (type, payload) => fetch(API_BASE + '/activity/log',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({buildId:BUILD_ID,runId,type,payload})}).catch(()=>{});
   const setStatus=(m,k='')=>{statusEl.textContent=m;statusEl.className='status '+k; if(diagEl)diagEl.textContent='diag: '+m; log('status',{m,k});};
-
-  async function destroyPlayer() {
-    if (window._hlsInstance) {
-      try {
-        window._hlsInstance.stopLoad();
-        window._hlsInstance.detachMedia();
-        window._hlsInstance.destroy();
-      } catch (_) {}
-      window._hlsInstance = null;
-    }
-    
-    // clone do elemento de vídeo elimina TODOS os listeners acumulados
-    const old = document.getElementById('player');
-    if (old) {
-      try {
-        old.pause();
-        const fresh = old.cloneNode(false);
-        old.parentNode.replaceChild(fresh, old);
-        // Atualizar a referência global para o novo elemento
-        // Nota: O player original foi capturado no início do script, 
-        // mas precisamos que as funções usem o elemento atual no DOM.
-      } catch (_) {}
-    }
-    await new Promise(r => setTimeout(r, 100));
-  }
-
-  const attach=async (url, retryCount = 0)=>{
-    if (_isLoading) return;
-    _isLoading = true;
-
-    try {
-      const proxyUrl = API_BASE + '/proxy?url=' + encodeURIComponent(url);
-      const maxRetries = 3;
-      
-      setStatus('A preparar canal...', 'ok');
-      await destroyPlayer();
-      
-      // Re-capturar o elemento player pois ele foi clonado/substituído
-      const currentPlayer = document.getElementById('player');
-      
-      const retryText = retryCount > 0 ? '(tentativa ' + (retryCount + 1) + ')' : '';
-      setStatus('A ligar ao canal... ' + retryText, 'ok');
-      
-      if (window.Hls && Hls.isSupported()) {
-        const hls = new Hls({ 
-           enableWorker: true,
-           lowLatencyMode: true,
-           backBufferLength: 10,
-           maxBufferLength: 8,
-           maxMaxBufferLength: 16,
-           liveSyncDurationCount: 2,
-           liveMaxLatencyDurationCount: 4,
-           manifestLoadingTimeOut: 10000,
-           fragLoadingTimeOut: 15000,
-           progressive: true,
-           testBandwidth: true,
-           abrEwmaFastLive: 3.0,
-           abrEwmaSlowLive: 9.0
-         });
-        
-        window._hlsInstance = hls;
-        hls.loadSource(proxyUrl);
-        hls.attachMedia(currentPlayer);
-        
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          _isLoading = false; // Desbloqueia quando o manifesto estiver pronto
-          setStatus('Canal pronto. A reproduzir...', 'ok');
-          currentPlayer.play().catch((e)=>{
-            console.warn('Autoplay bloqueado ou erro no play:', e);
-            setStatus('Clica no play para iniciar.', 'ok');
-          });
-        });
-        
-        hls.on(Hls.Events.ERROR, (_e, d) => {
-          if (d.fatal) {
-            _isLoading = false; // Desbloqueia em caso de erro fatal
-            log('hls_fatal_error', { type: d.type, details: d.details, retryCount });
-            
-            if (d.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR || d.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
-               setStatus('Erro ao carregar lista de vídeo. O link pode estar offline.', 'err');
-            }
-
-            switch (d.type) {
-              case Hls.ErrorTypes.NETWORK_ERROR:
-                if (d.details === Hls.ErrorDetails.FRAG_LOAD_ERROR) {
-                  console.warn('Fragmento falhado, a aguardar 500ms antes de retomar...');
-                  setTimeout(() => {
-                    if (window._hlsInstance === hls) hls.startLoad(); // Só se ainda for a instância ativa
-                  }, 500);
-                  return;
-                }
-                if (retryCount < maxRetries) {
-                  setStatus('Conexao instavel. A recuperar (' + (retryCount + 1) + '/' + maxRetries + ')...', 'err');
-                  setTimeout(() => {
-                    // Nota: _isLoading será resetado no início do próximo attach
-                    attach(url, retryCount + 1);
-                  }, 2000);
-                } else {
-                  setStatus('Erro de rede persistente. Tenta outro canal.', 'err');
-                }
-                break;
-              case Hls.ErrorTypes.MEDIA_ERROR:
-                setStatus('Gargalo detetado. A sincronizar stream...', 'err');
-                hls.recoverMediaError();
-                break;
-              default:
-                setStatus('Reiniciando player por erro interno...', 'err');
-                setTimeout(() => {
-                  attach(url, retryCount + 1);
-                }, 2000);
-                break;
-            }
-          }
-        });
-        return;
+  const attach=(url)=>{
+    const proxyUrl = API_BASE + '/proxy?url=' + encodeURIComponent(url);
+    if (window.Hls && Hls.isSupported()) {
+      if (window._hlsInstance) {
+        try { window._hlsInstance.destroy(); } catch (_) {}
       }
-      
-      if (currentPlayer.canPlayType('application/vnd.apple.mpegurl')) {
-        currentPlayer.src = proxyUrl;
-        _isLoading = false; // Desbloqueia para suporte nativo
-        currentPlayer.play().catch(()=>{});
-        return;
-      }
-      log('hls_not_supported', { ua: navigator.userAgent });
-      _isLoading = false;
-    } catch (err) {
-      _isLoading = false;
-      throw err;
+      const hls = new Hls({ enableWorker: false });
+      window._hlsInstance = hls;
+      hls.loadSource(proxyUrl);
+      hls.attachMedia(player);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => player.play().catch(()=>{}));
+      hls.on(Hls.Events.ERROR, (_e, d) => {
+        if (d && d.fatal) {
+          log('hls_error', { type: d.type, details: d.details });
+        }
+      });
+      return;
     }
+    if (player.canPlayType('application/vnd.apple.mpegurl')) {
+      player.src = proxyUrl;
+      player.play().catch(()=>{});
+      return;
+    }
+    log('hls_not_supported', { ua: navigator.userAgent });
   };
 
   async function load(){
@@ -288,9 +182,7 @@ function activityAppJs() {
       channelsPane.innerHTML='';
       if(!ch.length){channelsPane.innerHTML='<div class="meta">Sem canais carregados.</div>'; attach(s.link); return;}
       ch.slice(0,200).forEach((c,i)=>{const b=document.createElement('button'); b.className='ch-item'; b.textContent=(i+1)+'. '+c.name; b.onclick=()=>{attach(c.url); setStatus('Canal alterado.','ok');}; channelsPane.appendChild(b);});
-      if (!window._hlsInstance) {
-        attach(ch[0].url); setStatus('Lista de canais carregada.','ok');
-      }
+      attach(ch[0].url); setStatus('Lista de canais carregada.','ok');
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       setStatus('Erro ao carregar sessao/canais','err');
@@ -299,20 +191,8 @@ function activityAppJs() {
     }
   }
   document.getElementById('btnLoad').addEventListener('click', load);
-  
-  let _autoInterval = null;
-  document.getElementById('btnAuto').addEventListener('click', () => {
-    if (_autoInterval) {
-      clearInterval(_autoInterval);
-      _autoInterval = null;
-      btnAuto.textContent = 'Auto refresh';
-      return;
-    }
-    _autoInterval = setInterval(load, 10000);
-    btnAuto.textContent = 'Parar auto';
-  });
-
-  load();
+  document.getElementById('btnAuto').addEventListener('click', ()=>setInterval(load,5000));
+  load(); setTimeout(load,800); setTimeout(load,2000);
   log('boot',{buildId:BUILD_ID});
 })();`;
 }
@@ -361,32 +241,14 @@ function rewriteM3u8Manifest(manifestText, sourceUrl) {
   return manifestText
     .split("\n")
     .map((line) => {
-      let result = line;
       const trimmed = line.trim();
-      
-      // 1. Rewrite absolute/relative URLs on their own lines
-      if (trimmed && !trimmed.startsWith("#")) {
-        try {
-          const absolute = new URL(trimmed, sourceUrl).toString();
-          result = buildProxyUrl(absolute) || line;
-        } catch {
-          result = line;
-        }
-      } 
-      // 2. Rewrite URLs inside tags (e.g., #EXT-X-KEY, #EXT-X-MEDIA, #EXT-X-MAP)
-      else if (trimmed.startsWith("#")) {
-        // Fix Profissional: Capturar URI="qualquer_coisa" de forma universal
-        result = line.replace(/(URI\s*=\s*["'])([^"']+)(["'])/gi, (match, p1, p2, p3) => {
-          try {
-            const absolute = new URL(p2, sourceUrl).toString();
-            return `${p1}${buildProxyUrl(absolute)}${p3}`;
-          } catch {
-            return match;
-          }
-        });
+      if (!trimmed || trimmed.startsWith("#")) return line;
+      try {
+        const absolute = new URL(trimmed, sourceUrl).toString();
+        return buildProxyUrl(absolute) || line;
+      } catch {
+        return line;
       }
-      
-      return result;
     })
     .join("\n");
 }
@@ -428,101 +290,70 @@ async function proxyExternalRequest(requestUrl, request) {
     return new Response("Missing or invalid url.", { status: 400 });
   }
 
-  // Definição de User-Agents para compatibilidade máxima
-   const UA_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
-   const UA_STB = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) Mag200 sb.713 Safari/533.3";
-   const UA_VLC = "VLC/3.0.18 LibVLC/3.0.18";
+  const upstreamResponse = await fetch(sourceUrl, {
+    method: "GET",
+    headers: {
+      "user-agent":
+        request.headers.get("user-agent") ||
+        "Mozilla/5.0 DiscordActivityProxy",
+      accept: request.headers.get("accept") || "*/*",
+      "accept-language": request.headers.get("accept-language") || "en-US,en;q=0.8",
+      range: request.headers.get("range") || "",
+      referer: sourceUrl,
+      origin: new URL(sourceUrl).origin,
+    },
+    redirect: "follow",
+  });
 
-   const isStalker = sourceUrl.includes("/stalker/") || sourceUrl.includes("/api/play/");
-   const isM3u8Request = /\.m3u8?(\?|$)/i.test(sourceUrl);
-   
-   const origin = new URL(sourceUrl).origin;
-   const customHeaders = {
-     "user-agent": isStalker ? UA_STB : UA_VLC,
-     "accept": "*/*",
-     "accept-language": "pt-PT,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-     "referer": origin + "/",
-     "origin": origin,
-     "connection": "keep-alive"
-   };
-
-   const rangeHeader = request.headers.get("range");
-   if (rangeHeader) {
-     customHeaders["range"] = rangeHeader;
-   }
-
-  if (isStalker) {
-    customHeaders["X-User-Agent"] = "StalkerRemote/1.0";
-    customHeaders["X-Forwarded-For"] = "1.1.1.1"; 
-  }
-
-  // Repassar Authorization se existir (útil para tokens passados pelo bot)
-  const auth = request.headers.get("authorization");
-  if (auth) customHeaders["authorization"] = auth;
-
-  try {
-    const upstreamResponse = await fetch(sourceUrl, {
-      method: "GET",
-      headers: customHeaders,
-      redirect: "follow",
-    });
-
-    if (!upstreamResponse.ok) {
-      console.error(`[proxy] upstream ${upstreamResponse.status} para: ${sourceUrl}`);
-      return new Response(
-        JSON.stringify({
-          error: "upstream_error",
-          status: upstreamResponse.status,
-          url: sourceUrl,
-        }),
-        {
-          status: 502,
-          headers: withCors({ "content-type": "application/json" }),
-        },
-      );
-    }
-
-    const contentType = upstreamResponse.headers.get("content-type") || "";
-    // Fix Profissional: Deteção rigorosa de M3U8 vs Binário (inclui fallback para content-type vazio)
-    const isActuallyM3u8 = isM3u8Request && (
-      !contentType || 
-      /application\/(vnd\.apple\.mpegurl|x-mpegurl)/i.test(contentType) ||
-      (contentType.includes("text") && !contentType.includes("html"))
-    ) && !/video\/mp2t|video\/mpeg/i.test(contentType);
-
-    if (isActuallyM3u8) {
-      const original = await upstreamResponse.text();
-      const rewritten = rewriteM3u8Manifest(original, sourceUrl);
-      return new Response(rewritten, {
+  if (!upstreamResponse.ok) {
+    console.error(`[proxy] upstream ${upstreamResponse.status} para: ${sourceUrl}`);
+    return new Response(
+      JSON.stringify({
+        error: "upstream_error",
         status: upstreamResponse.status,
+        url: sourceUrl,
+      }),
+      {
+        status: 502,
         headers: withCors({
-          "content-type": "application/vnd.apple.mpegurl",
-          "cache-control": "no-store", // Para live, 1s era arriscado. no-store garante o live edge.
+          "content-type": "application/json",
+          "cache-control": "no-store",
         }),
-      });
-    }
+      },
+    );
+  }
 
-    // Para segmentos (.ts, .mp4, .key), usamos o stream original diretamente para melhor performance
-    const headers = withCors({
-      "cache-control": "public, max-age=3600, stale-while-revalidate=86400", // Cache agressivo para segmentos
-      "content-type": contentType || "video/mp2t",
-    });
-    
-    const contentLength = upstreamResponse.headers.get("content-length");
-    if (contentLength) headers["content-length"] = contentLength;
-    const contentRange = upstreamResponse.headers.get("content-range");
-    if (contentRange) headers["content-range"] = contentRange;
+  const contentType = upstreamResponse.headers.get("content-type") || "";
+  const isM3u8 =
+    /\.m3u8(\?|$)/i.test(sourceUrl) ||
+    /application\/vnd\.apple\.mpegurl|application\/x-mpegurl/i.test(contentType);
 
-    return new Response(upstreamResponse.body, {
+  if (isM3u8) {
+    const original = await upstreamResponse.text();
+    const rewritten = rewriteM3u8Manifest(original, sourceUrl);
+    return new Response(rewritten, {
       status: upstreamResponse.status,
-      headers,
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: "proxy_exception", message: err.message }), {
-      status: 500,
-      headers: withCors({ "content-type": "application/json" }),
+      headers: withCors({
+        "content-type": contentType || "application/vnd.apple.mpegurl",
+        "cache-control": "no-store",
+      }),
     });
   }
+
+  const body = await upstreamResponse.arrayBuffer();
+  const headers = withCors({
+    "cache-control": upstreamResponse.headers.get("cache-control") || "public, max-age=30",
+  });
+  if (contentType) headers["content-type"] = contentType;
+  const contentLength = upstreamResponse.headers.get("content-length");
+  if (contentLength) headers["content-length"] = contentLength;
+  const contentRange = upstreamResponse.headers.get("content-range");
+  if (contentRange) headers["content-range"] = contentRange;
+
+  return new Response(body, {
+    status: upstreamResponse.status,
+    headers,
+  });
 }
 
 async function proxyDiscordSdkAsset(pathname) {
@@ -827,7 +658,7 @@ export default {
         headers: withCors({
           "content-type":
             upstream.headers.get("content-type") || "application/javascript; charset=utf-8",
-          "cache-control": "public, max-age=86400, immutable",
+          "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
         }),
       });
     }
